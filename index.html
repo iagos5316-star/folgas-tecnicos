@@ -42,12 +42,14 @@
   tr.today td{background:color-mix(in srgb,var(--accent) 12%,transparent)}
   .muted{color:var(--muted)}
   .empty{padding:6px 0;color:var(--muted)}
+  input[type=file]{max-width:100%}
+  #pdfStatus{white-space:pre-line;margin:6px 0 0}
 </style>
 </head>
 <body>
 <main>
   <h1>Aviso de folga</h1>
-  <p class="sub">Escala 5x2 Manutenção · 14/12/2026 a 10/01/2027</p>
+  <p class="sub" id="periodo">Escala 5x2 Manutenção</p>
 
   <section class="banner" id="banner" aria-live="polite"></section>
 
@@ -65,6 +67,14 @@
   </div>
   <p class="muted" style="margin:0;font-size:.88rem">A notificação só dispara com esta página aberta no navegador. Para avisar o grupo ou os técnicos, use o botão de Telegram.</p>
 
+  <h2>Importar escala (PDF)</h2>
+  <p class="muted" style="margin:0 0 8px;font-size:.92rem">Envie o PDF da escala 5x2. Ele substitui a escala atual neste aparelho.</p>
+  <div class="row">
+    <input type="file" id="pdf" accept="application/pdf" aria-label="Escolher PDF da escala">
+    <button class="btn" id="reset" type="button">Voltar para a escala original</button>
+  </div>
+  <p class="muted" id="pdfStatus" aria-live="polite"></p>
+
   <h2>Escala completa</h2>
   <div class="row">
     <label for="busca">Filtrar por técnico:</label>
@@ -73,10 +83,11 @@
   <div class="wrap"><table id="tabela"></table></div>
 </main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
 /* Dados extraídos do PDF "ESCALA 5x2 MANUTENÇÃO - DEZEMBRO".
    Padrão: 7 letras, segunda a domingo. T = trabalha, F = folga. */
-const SEMANAS = [
+const SEMANAS_PADRAO = [
   { inicio:"2026-12-14", equipes:[
     ["Santa Inês 1",["Tiago","Frederico"],"TFFTTTT"],
     ["Bacabal 1",["Vinicius","Jean"],"FTTTFTT"],
@@ -125,15 +136,24 @@ const addDias = (d,n) => { const x=new Date(d); x.setDate(x.getDate()+n); return
 const fmt = d => DIAS[d.getDay()]+" ("+String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0")+")";
 
 /* Monta: data -> lista de {tecnico, local, folga} */
+let SEMANAS = SEMANAS_PADRAO;
 const POR_DIA = {};
-SEMANAS.forEach(w=>{
-  const ini = parse(w.inicio);
-  for(let i=0;i<7;i++){
-    const k = iso(addDias(ini,i));
-    POR_DIA[k] = w.equipes.map(([local,nomes,pad])=>({local,nomes,folga:pad[i]==="F"}));
-  }
-});
-const DATAS = Object.keys(POR_DIA).sort();
+let DATAS = [];
+function construir(){
+  Object.keys(POR_DIA).forEach(k=>delete POR_DIA[k]);
+  SEMANAS.forEach(w=>{
+    const ini = parse(w.inicio);
+    for(let i=0;i<7;i++){
+      const k = iso(addDias(ini,i));
+      POR_DIA[k] = w.equipes.map(([local,nomes,pad])=>({local,nomes,folga:pad[i]==="F"}));
+    }
+  });
+  DATAS = Object.keys(POR_DIA).sort();
+}
+function atualizaPeriodo(){
+  const br = k => { const d=parse(k); return String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0")+"/"+d.getFullYear(); };
+  document.getElementById("periodo").textContent = "Escala 5x2 Manutenção"+(DATAS.length?" · "+br(DATAS[0])+" a "+br(DATAS[DATAS.length-1]):"");
+}
 
 /* Armazenamento seguro */
 const store = {
@@ -207,7 +227,10 @@ function renderTabela(){
 
 /* Seletor de dia e hora */
 const selDia = document.getElementById("dia");
-DATAS.forEach(k=>{ const o=document.createElement("option"); o.value=k; o.textContent=fmt(parse(k))+" "+k.slice(0,4); selDia.appendChild(o); });
+function popularDias(){
+  selDia.innerHTML = "";
+  DATAS.forEach(k=>{ const o=document.createElement("option"); o.value=k; o.textContent=fmt(parse(k))+" "+k.slice(0,4); selDia.appendChild(o); });
+}
 const selHora = document.getElementById("hora");
 for(let h=6;h<=20;h++){ const o=document.createElement("option"); o.value=h; o.textContent=String(h).padStart(2,"0")+":00"; selHora.appendChild(o); }
 selHora.value = store.get("hora")||"16";
@@ -243,6 +266,129 @@ function checaNotificacao(){
 }
 setInterval(checaNotificacao,60000);
 
+/* ---------- Importação de PDF ---------- */
+function agrupar(itens){
+  const ord = [...itens].sort((a,b)=>b.y-a.y||a.x-b.x);
+  const linhas = [];
+  ord.forEach(i=>{
+    const l = linhas.find(l=>Math.abs(l.y-i.y)<=4);
+    if(l) l.itens.push(i); else linhas.push({y:i.y,itens:[i]});
+  });
+  linhas.forEach(l=>{ l.itens.sort((a,b)=>a.x-b.x); l.texto = l.itens.map(i=>i.s).join(" "); });
+  return linhas.sort((a,b)=>b.y-a.y);
+}
+function titulo(t){
+  return t.replace(/_/g," ").toLowerCase().replace(/(^|\s)(\S)/g,(m,a,b)=>a+b.toUpperCase())
+          .replace(/\b(Da|De|Do)\b/g,x=>x.toLowerCase());
+}
+const RE_DIA = /(segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)[^()]*\((\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\)/i;
+
+function tabelasDaPagina(itens, avisos){
+  const linhas = agrupar(itens);
+  const grupos = []; let g = [];
+  linhas.forEach((l,i)=>{
+    if(RE_DIA.test(l.texto)){ g.push(i); if(/domingo/i.test(l.texto)){ grupos.push(g); g=[]; } }
+  });
+  if(g.length) grupos.push(g);
+
+  const tabs = []; let fimAnterior = -1;
+  grupos.forEach(gr=>{
+    if(gr.length!==7){ avisos.push("Uma tabela com "+gr.length+" dias foi ignorada (esperado 7)."); fimAnterior = gr[gr.length-1]; return; }
+    const linhasDia = gr.map(i=>linhas[i]);
+    const datas = linhasDia.map(l=>{ const m = l.texto.match(RE_DIA); return {d:+m[2], m:+m[3], a:m[4]?+m[4]:null}; });
+    const cels = linhasDia.map(l=>l.itens.filter(i=>/^(trabalha|folga)$/i.test(i.s)));
+    const n = cels[0].length;
+    if(!n){ fimAnterior = gr[6]; return; }
+    const centros = cels[0].map(i=>i.x+i.w/2);
+    const esp = n>1 ? (centros[n-1]-centros[0])/(n-1) : 120;
+
+    // cabeçalho: linhas entre a tabela anterior e esta
+    const cab = [];
+    for(let i=fimAnterior+1;i<gr[0];i++){
+      if(/escala|per[íi]odo|resumo/i.test(linhas[i].texto)) continue;
+      linhas[i].itens.forEach(it=>cab.push(it));
+    }
+    const colunas = centros.map(()=>[]);
+    cab.forEach(it=>{
+      const cx = it.x+it.w/2;
+      if(cx < centros[0]-esp*0.7 || cx > centros[n-1]+esp*0.7) return;
+      let c=0; centros.forEach((ct,k)=>{ if(Math.abs(cx-ct)<Math.abs(cx-centros[c])) c=k; });
+      colunas[c].push(it);
+    });
+
+    const equipes = colunas.map((its,c)=>{
+      const ls = agrupar(its);
+      const locs = ls.filter(l=>!/[a-zà-ÿ]/.test(l.texto)).map(l=>l.texto);
+      const nomesTxt = ls.filter(l=>/[a-zà-ÿ]/.test(l.texto)).map(l=>l.texto).join(" ");
+      const nomes = nomesTxt.split(/\s+x\s+/i).map(x=>x.replace(/\s+x$/i,"").trim()).filter(Boolean);
+      const pad = cels.map(r=>r[c] ? (/folga/i.test(r[c].s)?"F":"T") : "?").join("");
+      return [locs.length?titulo(locs.join(" ")):"Equipe "+(c+1), nomes.length?nomes:["Equipe "+(c+1)], pad];
+    });
+    tabs.push({datas, equipes});
+    fimAnterior = gr[6];
+  });
+  return tabs;
+}
+
+async function lerPdf(file){
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  const pdf = await pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise;
+  const avisos = []; const tabs = [];
+  for(let p=1;p<=pdf.numPages;p++){
+    const tc = await (await pdf.getPage(p)).getTextContent();
+    const itens = tc.items.filter(i=>i.str.trim()).map(i=>({s:i.str.trim(), x:i.transform[4], w:i.width, y:i.transform[5]}));
+    tabs.push(...tabelasDaPagina(itens, avisos));
+  }
+  // resolve o ano das datas (usa o ano do nome do arquivo ou o ano atual)
+  const mAno = file.name.match(/20\d\d/);
+  let ano = mAno ? +mAno[0] : new Date().getFullYear(), mesAnt = 0;
+  const semanas = tabs.map(t=>{
+    let inicio = null;
+    t.datas.forEach((x,i)=>{
+      if(x.a) ano = x.a<100 ? 2000+x.a : x.a; else if(x.m<mesAnt) ano++;
+      mesAnt = x.m;
+      if(i===0) inicio = ano+"-"+String(x.m).padStart(2,"0")+"-"+String(x.d).padStart(2,"0");
+    });
+    t.equipes.forEach(([loc,nomes,pad])=>{
+      const f = (pad.match(/F/g)||[]).length;
+      if(pad.includes("?")||f!==2) avisos.push("Confira "+nomes.join(" x ")+" ("+loc+") na semana de "+inicio.split("-").reverse().slice(0,2).join("/")+": "+f+" folga(s) lida(s).");
+    });
+    return {inicio, equipes:t.equipes};
+  });
+  const unicas = {}; semanas.forEach(w=>unicas[w.inicio]=w);
+  return {semanas:Object.values(unicas).sort((a,b)=>a.inicio<b.inicio?-1:1), avisos};
+}
+
+function aplicar(sem){
+  SEMANAS = sem; construir(); popularDias();
+  diaBase = iso(new Date()); sincDia(); atualizaPeriodo(); renderBanner(); renderTabela();
+}
+
+document.getElementById("pdf").addEventListener("change", async ev=>{
+  const f = ev.target.files[0]; if(!f) return;
+  const st = document.getElementById("pdfStatus");
+  if(typeof pdfjsLib==="undefined"){ st.textContent="Não foi possível carregar o leitor de PDF. Verifique a internet e recarregue a página."; return; }
+  st.textContent = "Lendo o PDF...";
+  try{
+    const {semanas, avisos} = await lerPdf(f);
+    if(!semanas.length){ st.textContent="Não encontrei a tabela de folgas neste PDF. A escala atual foi mantida."; return; }
+    store.set("semanasPdf", JSON.stringify(semanas));
+    aplicar(semanas);
+    const nEq = semanas[0].equipes.length;
+    st.textContent = "Escala importada: "+semanas.length+" semana(s), "+nEq+" equipes na primeira semana."+(avisos.length?"\n"+avisos.slice(0,8).join("\n"):"");
+  }catch(e){
+    st.textContent = "Não consegui ler este PDF. A escala atual foi mantida.";
+  }
+  ev.target.value = "";
+});
+document.getElementById("reset").addEventListener("click",()=>{
+  try{ localStorage.removeItem("semanasPdf"); }catch(e){}
+  aplicar(SEMANAS_PADRAO);
+  document.getElementById("pdfStatus").textContent = "Escala original restaurada.";
+});
+
+try{ const sv = JSON.parse(store.get("semanasPdf")||"null"); if(Array.isArray(sv) && sv.length) SEMANAS = sv; }catch(e){}
+construir(); popularDias(); atualizaPeriodo();
 sincDia(); renderBanner(); renderTabela(); atualizaStatus(); checaNotificacao();
 </script>
 </body>
