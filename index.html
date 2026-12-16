@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aviso de folga – Escala 5x2 Manutenção</title>
+<style>
+  :root{
+    --bg:#f3f5f2; --surface:#ffffff; --ink:#1d2a24; --muted:#5d6b64;
+    --line:#d9dfda; --accent:#0f6b4f; --accent-ink:#ffffff; --warn:#fff3c4; --warn-ink:#5a4300;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#121815; --surface:#1b241f; --ink:#e8efe9; --muted:#9baba2; --line:#2c3a33; --accent:#4cc79b; --accent-ink:#08231a; --warn:#3b3210; --warn-ink:#ffe08a; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  main{max-width:860px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:1.5rem;margin:0 0 4px}
+  h2{font-size:1.15rem;margin:28px 0 10px}
+  .sub{color:var(--muted);margin:0 0 20px}
+  .banner{background:var(--surface);border:2px solid var(--accent);border-radius:10px;padding:16px}
+  .banner h2{margin:0 0 4px}
+  .tech{border-top:1px solid var(--line);padding:12px 0}
+  .tech:first-of-type{border-top:0}
+  .tech b{font-size:1.05rem}
+  .loc{color:var(--muted);font-size:.9rem}
+  .ask{margin:8px 0 0;font-weight:600}
+  .opts{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  button,select,input[type=text]{font:inherit;color:inherit}
+  .opts button,.btn{border:1px solid var(--line);background:var(--surface);padding:8px 12px;border-radius:8px;cursor:pointer;min-height:44px}
+  .opts button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  .alert{background:var(--warn);color:var(--warn-ink);padding:8px 10px;border-radius:8px;margin-top:8px;font-size:.92rem}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+  select,input[type=text]{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);min-height:44px}
+  .wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  table{border-collapse:collapse;width:100%;min-width:640px;font-size:.92rem}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{font-weight:700}
+  td.off{font-weight:700;color:var(--accent)}
+  tr.today td{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+  .muted{color:var(--muted)}
+  .empty{padding:6px 0;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Aviso de folga</h1>
+  <p class="sub">Escala 5x2 Manutenção · 14/12/2026 a 10/01/2027</p>
+
+  <section class="banner" id="banner" aria-live="polite"></section>
+
+  <div class="row">
+    <label for="dia">Ver outro dia:</label>
+    <select id="dia"></select>
+    <button class="btn" id="hoje" type="button">Voltar para hoje</button>
+  </div>
+
+  <div class="row">
+    <button class="btn primary" id="notif" type="button">Ativar notificação neste aparelho</button>
+    <label for="hora">Avisar às</label>
+    <select id="hora"></select>
+    <span class="muted" id="notifStatus"></span>
+  </div>
+  <p class="muted" style="margin:0;font-size:.88rem">A notificação só dispara com esta página aberta no navegador. Para avisar o grupo ou os técnicos, use o botão de Telegram.</p>
+
+  <h2>Escala completa</h2>
+  <div class="row">
+    <label for="busca">Filtrar por técnico:</label>
+    <input type="text" id="busca" placeholder="Ex.: Tiago">
+  </div>
+  <div class="wrap"><table id="tabela"></table></div>
+</main>
+
+<script>
+/* Dados extraídos do PDF "ESCALA 5x2 MANUTENÇÃO - DEZEMBRO".
+   Padrão: 7 letras, segunda a domingo. T = trabalha, F = folga. */
+const SEMANAS = [
+  { inicio:"2026-12-14", equipes:[
+    ["Santa Inês 1",["Tiago","Frederico"],"TFFTTTT"],
+    ["Bacabal 1",["Vinicius","Jean"],"FTTTFTT"],
+    ["Santa Inês 2",["Marcos","Wermeson"],"TTTTTFF"],
+    ["Codó",["João Victor","Wanderson"],"FTTTTTF"],
+    ["Lago da Pedra",["Ravanely","Daniel"],"TTTFTTF"],
+    ["Bacabal 2",["Ruan","Paulo"],"TTFTTFT"],
+    ["Acoque",["Jheimison","Gleidson"],"TTTFFTT"],
+    ["Pedreiras",["Joabe","Angelo"],"TFTTTFT"],
+    ["Acoque",["Wemeson"],"FTTTTTF"] ]},
+  { inicio:"2026-12-21", equipes:[
+    ["Santa Inês 1",["Tiago","Frederico"],"FTTTTFT"],
+    ["Bacabal 1",["Vinicius","Jean"],"TFTTTTF"],
+    ["Santa Inês 2",["Marcos","Wermeson"],"TFFTTTT"],
+    ["Codó",["João Victor","Wanderson"],"TTTFFTT"],
+    ["Lago da Pedra",["Ruan","Daniel"],"TTTFTTF"],
+    ["Bacabal 2",["Ravanely","Paulo"],"FTTTTFT"],
+    ["Acoque",["Jheimison","Gleidson","Wemeson"],"TTTTFTF"],
+    ["Pedreiras",["Joabe","Angelo"],"TTFTTFT"] ]},
+  { inicio:"2026-12-28", equipes:[
+    ["Santa Inês 1",["Tiago","Frederico"],"TFTTTTF"],
+    ["Bacabal 1",["Vinicius","Jean"],"TTTTTFF"],
+    ["Santa Inês 2",["Marcos","Wermeson"],"TTFFTTT"],
+    ["Codó",["João Victor","Wanderson"],"TTTFTTF"],
+    ["Lago da Pedra",["Ravanely","Daniel"],"TTFTFTT"],
+    ["Bacabal 2",["Ruan","Paulo"],"FFTTTTT"],
+    ["Acoque",["Jheimison","Gleidson","Wemeson"],"TTTTFFT"],
+    ["Pedreiras",["Joabe","Angelo"],"FTTTTFT"] ]},
+  { inicio:"2027-01-04", equipes:[
+    ["Santa Inês 1",["Tiago","Frederico"],"TFTTTFT"],
+    ["Bacabal 1",["Vinicius","Jean"],"TTTFTFT"],
+    ["Santa Inês 2",["Marcos","Wermeson"],"TTFTTTF"],
+    ["Codó",["João Victor","Wanderson"],"TTTTFFT"],
+    ["Lago da Pedra",["Ruan","Daniel"],"TFFTTTT"],
+    ["Bacabal 2",["Ravanely","Paulo"],"FTTTTTF"],
+    ["Acoque",["Jheimison","Gleidson","Wemeson"],"TTTFFTT"],
+    ["Pedreiras",["Joabe","Angelo"],"FTTTTTF"] ]}
+];
+
+const TRANSPORTES = ["Carro da empresa","Ônibus","Van/Táxi","Fica na cidade","Ainda não sei"];
+const DIAS = ["domingo","segunda-feira","terça-feira","quarta-feira","quinta-feira","sexta-feira","sábado"];
+
+const iso = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const parse = s => { const [y,m,d]=s.split("-").map(Number); return new Date(y,m-1,d); };
+const addDias = (d,n) => { const x=new Date(d); x.setDate(x.getDate()+n); return x; };
+const fmt = d => DIAS[d.getDay()]+" ("+String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0")+")";
+
+/* Monta: data -> lista de {tecnico, local, folga} */
+const POR_DIA = {};
+SEMANAS.forEach(w=>{
+  const ini = parse(w.inicio);
+  for(let i=0;i<7;i++){
+    const k = iso(addDias(ini,i));
+    POR_DIA[k] = w.equipes.map(([local,nomes,pad])=>({local,nomes,folga:pad[i]==="F"}));
+  }
+});
+const DATAS = Object.keys(POR_DIA).sort();
+
+/* Armazenamento seguro */
+const store = {
+  get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } },
+  set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+};
+let respostas = {};
+try{ respostas = JSON.parse(store.get("transporte")||"{}"); }catch(e){}
+
+let diaBase = iso(new Date()); // "hoje" exibido
+
+function folgantes(dataIso){
+  const l = POR_DIA[dataIso]; if(!l) return null;
+  const out=[]; l.filter(e=>e.folga).forEach(e=>e.nomes.forEach(n=>out.push({nome:n,local:e.local})));
+  return out;
+}
+
+function renderBanner(){
+  const b = document.getElementById("banner");
+  const amanha = addDias(parse(diaBase),1);
+  const kAmanha = iso(amanha);
+  const lista = folgantes(kAmanha);
+  const cab = '<h2>Folga amanhã: '+fmt(amanha)+'</h2>';
+  if(lista===null){
+    b.innerHTML = cab.replace(/Folga amanhã.*</,'Sem dados para amanhã<')+'<p class="empty">A escala cobre de 14/12/2026 a 10/01/2027.</p>';
+    return;
+  }
+  if(!lista.length){ b.innerHTML = cab+'<p class="empty">Ninguém folga amanhã.</p>'; return; }
+  let h = cab+'<p class="muted" style="margin:0 0 6px">Avise os técnicos abaixo hoje.</p>';
+  lista.forEach(t=>{
+    const key = kAmanha+"|"+t.nome;
+    const sel = respostas[key]||"";
+    h += '<div class="tech"><b>'+t.nome+'</b> <span class="loc">· '+t.local+'</span>'+
+         '<p class="ask">Como você vai para casa?</p><div class="opts">'+
+         TRANSPORTES.map(o=>'<button type="button" data-k="'+key+'" data-o="'+o+'" aria-pressed="'+(sel===o)+'">'+o+'</button>').join("")+
+         '</div>'+
+         (sel==="Ainda não sei"?'<div class="alert">Combine o transporte hoje para não ficar sem como voltar.</div>':'')+
+         '</div>';
+  });
+  h += '<div class="row"><button class="btn primary" id="zap" type="button">Enviar aviso pelo Telegram</button></div>';
+  b.innerHTML = h;
+  b.querySelectorAll(".opts button").forEach(btn=>btn.addEventListener("click",()=>{
+    respostas[btn.dataset.k]=btn.dataset.o;
+    store.set("transporte",JSON.stringify(respostas));
+    renderBanner();
+  }));
+  document.getElementById("zap").addEventListener("click",()=>{
+    const blocos = lista.map(t=>{
+      const r = respostas[kAmanha+"|"+t.nome];
+      return "👷 "+t.nome+"\n📍 Cidade: "+t.local+"\n🚗 Como vai pra casa: "+(r||"ainda não informou");
+    });
+    const msg = "📅 Folga amanhã: "+fmt(amanha)+"\n\n"+blocos.join("\n\n");
+    window.open("https://t.me/share/url?url="+encodeURIComponent(location.href)+"&text="+encodeURIComponent(msg),"_blank","noopener");
+  });
+}
+
+function renderTabela(){
+  const q = document.getElementById("busca").value.trim().toLowerCase();
+  const t = document.getElementById("tabela");
+  let h = '<thead><tr><th>Dia</th><th>De folga</th><th>Trabalham</th></tr></thead><tbody>';
+  DATAS.forEach(k=>{
+    const d = parse(k), l = POR_DIA[k];
+    const off = l.filter(e=>e.folga).flatMap(e=>e.nomes.map(n=>n+" ("+e.local+")"));
+    const on = l.filter(e=>!e.folga).flatMap(e=>e.nomes);
+    if(q && ![...off,...on].some(s=>s.toLowerCase().includes(q))) return;
+    const hl = q ? (s=>s.split(", ").map(x=>x.toLowerCase().includes(q)?"<b>"+x+"</b>":x).join(", ")) : (s=>s);
+    h += '<tr'+(k===diaBase?' class="today"':'')+'><td>'+fmt(d)+'</td><td class="off">'+hl(off.join(", "))+'</td><td class="muted">'+hl(on.join(", "))+'</td></tr>';
+  });
+  t.innerHTML = h+'</tbody>';
+}
+
+/* Seletor de dia e hora */
+const selDia = document.getElementById("dia");
+DATAS.forEach(k=>{ const o=document.createElement("option"); o.value=k; o.textContent=fmt(parse(k))+" "+k.slice(0,4); selDia.appendChild(o); });
+const selHora = document.getElementById("hora");
+for(let h=6;h<=20;h++){ const o=document.createElement("option"); o.value=h; o.textContent=String(h).padStart(2,"0")+":00"; selHora.appendChild(o); }
+selHora.value = store.get("hora")||"16";
+
+function sincDia(){ selDia.value = POR_DIA[diaBase]?diaBase:""; }
+selDia.addEventListener("change",()=>{ diaBase=selDia.value; renderBanner(); renderTabela(); });
+document.getElementById("hoje").addEventListener("click",()=>{ diaBase=iso(new Date()); sincDia(); renderBanner(); renderTabela(); });
+document.getElementById("busca").addEventListener("input",renderTabela);
+
+/* Notificações (só com a página aberta) */
+const st = document.getElementById("notifStatus");
+function atualizaStatus(){
+  if(!("Notification" in window)){ st.textContent="Este navegador não suporta notificações."; return; }
+  st.textContent = Notification.permission==="granted" ? "Ativadas." : (Notification.permission==="denied"?"Bloqueadas no navegador.":"");
+}
+document.getElementById("notif").addEventListener("click",async()=>{
+  if(!("Notification" in window)){ atualizaStatus(); return; }
+  try{ await Notification.requestPermission(); }catch(e){}
+  atualizaStatus();
+});
+selHora.addEventListener("change",()=>store.set("hora",selHora.value));
+
+function checaNotificacao(){
+  if(!("Notification" in window) || Notification.permission!=="granted") return;
+  const agora = new Date();
+  if(agora.getHours() < Number(selHora.value)) return;
+  const hoje = iso(agora);
+  if(store.get("avisado")===hoje) return;
+  const lista = folgantes(iso(addDias(agora,1)));
+  if(!lista || !lista.length) return;
+  new Notification("Folga amanhã: "+lista.map(t=>t.nome).join(", "),{body:"Como você vai para casa? Combine o transporte hoje."});
+  store.set("avisado",hoje);
+}
+setInterval(checaNotificacao,60000);
+
+sincDia(); renderBanner(); renderTabela(); atualizaStatus(); checaNotificacao();
+</script>
+</body>
+</html>
